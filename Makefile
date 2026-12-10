@@ -13,10 +13,10 @@ CFLAGS	+= -Werror -Wall -Wextra -g3
 CFLAGS	+= -I./include
 LDFLAGS += -lcriterion
 
-GREEN = `tput setaf 2`
-RED = `tput setaf 1`
-YELLOW = `tput setaf 3`
-NO_COLOR = `tput sgr0`
+GREEN = `tput setaf 2 2>/dev/null`
+RED = `tput setaf 1 2>/dev/null`
+YELLOW = `tput setaf 3 2>/dev/null`
+NO_COLOR = `tput sgr0 2>/dev/null`
 
 %.o : %.c
 	@$ $(CC) $(CFLAGS) -c $< -o $@

@@ -101,11 +101,11 @@ Test(lvector, reserve)
 	lvector_reserve(v, 10);
 	cr_assert(v.arr != NULL);
 	cr_assert(v.len == 0);
-	cr_assert(v.rsize >= sizeof(int) * 10);
+	cr_assert(v.rsize >= 10);
 	lvector_reserve(v, 100);
 	cr_assert(v.arr != NULL);
 	cr_assert(v.len == 0);
-	cr_assert(v.rsize >= sizeof(int) * 100);
+	cr_assert(v.rsize >= 100);
 	lvector_destroy(v);
 }
 
@@ -604,5 +604,187 @@ Test(lvector, lvector_erase_from_ptr)
 		cr_assert(lvector_erase_from_ptr(v, p) == 0);
 		cr_assert(lvector_macro_find_if(v, item, *item == value) == NULL);
 	}
+	lvector_destroy(v);
+}
+Test(lvector, empty_vector_iteration)
+{
+	lvector(int) v;
+	size_t n = 0;
+
+	cr_assert(lvector_create(v, 0, NULL) == 0);
+	cr_assert(v.arr == NULL);
+	lvector_foreach(item, v) { (void)item; ++n; }
+	lvector_backward_foreach(item, v) { (void)item; ++n; }
+	cr_assert(n == 0);
+	cr_assert(lvector_push_back(v, 42) == 0);
+	cr_assert(v.arr[0] == 42);
+	lvector_destroy(v);
+}
+
+Test(lvector, backward_foreach_order)
+{
+	lvector(int) v = {0};
+	int expected = 4;
+
+	for (int i = 0; i < 5; ++i)
+		cr_assert(lvector_push_back(v, i) == 0);
+	lvector_backward_foreach(item, v) {
+		cr_assert(*item == expected);
+		--expected;
+	}
+	cr_assert(expected == -1);
+	lvector_destroy(v);
+}
+
+Test(lvector, reserve_counts_elements)
+{
+	lvector(size_t) v = {0};
+
+	cr_assert(lvector_reserve(v, 10) == 0);
+	cr_assert(v.rsize == 10);
+	cr_assert(lvector_reserve(v, 5) == 0);
+	cr_assert(v.rsize == 10);
+	lvector_destroy(v);
+}
+
+Test(lvector, macro_erase_if_any_vector_name)
+{
+	lvector(int) numbers = {0};
+
+	for (int i = 0; i < 10; ++i)
+		cr_assert(lvector_push_back(numbers, i) == 0);
+	cr_assert(lvector_macro_erase_if(numbers, item, *item < 3) == 3);
+	cr_assert(lvector_macro_erase_if_no_destructor(numbers, item, *item > 7) == 2);
+	cr_assert(numbers.len == 5);
+	for (int i = 0; i < 5; ++i)
+		cr_assert(numbers.arr[i] == i + 3);
+	lvector_destroy(numbers);
+}
+
+static size_t destroyed;
+
+static void count_destroyed(int *item)
+{
+	(void)item;
+	++destroyed;
+}
+
+static int is_even(int *item)
+{
+	return *item % 2;
+}
+
+Test(lvector, erase_if_destructor)
+{
+	lvector(int) v;
+
+	cr_assert(lvector_create(v, 0, count_destroyed) == 0);
+	for (int i = 0; i < 10; ++i)
+		cr_assert(lvector_push_back(v, i) == 0);
+	destroyed = 0;
+	cr_assert(lvector_erase_if(v, is_even) == 5);
+	cr_assert(destroyed == 5);
+	cr_assert(lvector_erase_if_no_destructor(v, is_even) == 0);
+	cr_assert(v.len == 5);
+	for (int i = 0; i < 5; ++i)
+		cr_assert(v.arr[i] == i * 2 + 1);
+	destroyed = 0;
+	lvector_destroy(v);
+	cr_assert(destroyed == 5);
+}
+
+Test(lvector, insert_bounds)
+{
+	lvector(int) v = {0};
+
+	cr_assert(lvector_insert(v, 1, 7) == -1);
+	cr_assert(lvector_insert(v, 0, 1) == 0);
+	cr_assert(lvector_insert(v, 1, 3) == 0);
+	cr_assert(lvector_insert(v, 1, 2) == 0);
+	cr_assert(v.len == 3);
+	for (int i = 0; i < 3; ++i)
+		cr_assert(v.arr[i] == i + 1);
+	cr_assert(lvector_erase(v, 3) == -1);
+	cr_assert(lvector_erase(v, v.len - 1) == 0);
+	cr_assert(v.len == 2 && v.arr[1] == 2);
+	lvector_destroy(v);
+}
+
+static int set_int(int *dest, int value)
+{
+	if (value < 0)
+		return -1;
+	*dest = value;
+	return 0;
+}
+
+Test(lvector, emplace_failure_keeps_vector)
+{
+	lvector(int) v = {0};
+
+	for (int i = 0; i < 4; ++i)
+		cr_assert(lvector_push_back(v, i) == 0);
+	cr_assert(lvector_emplace(v, 1, set_int, -1) == -1);
+	cr_assert(v.len == 4);
+	for (int i = 0; i < 4; ++i)
+		cr_assert(v.arr[i] == i);
+	cr_assert(lvector_emplace(v, 9, set_int, 9) == -1);
+	cr_assert(lvector_emplace(v, 4, set_int, 4) == 0);
+	cr_assert(v.arr[4] == 4);
+	lvector_destroy(v);
+}
+
+static int copy_or_fail(char **dest, char *const *src)
+{
+	if (strcmp(*src, "fail") == 0)
+		return -1;
+	*dest = strdup(*src);
+	return 0;
+}
+
+Test(lvector, assign_failure_and_shallow)
+{
+	lvector(char *) v;
+	lvector(char *) dup = {0};
+	lvector(int) ints = {0};
+	lvector(int) ints_dup = {0};
+
+	cr_assert(lvector_create(v, 0, free_str) == 0);
+	cr_assert(lvector_push_back(v, strdup("ok")) == 0);
+	cr_assert(lvector_push_back(v, strdup("fail")) == 0);
+	cr_assert(lvector_assign(dup, v, copy_or_fail) == -1);
+	cr_assert(dup.arr == NULL && dup.len == 0);
+	lvector_destroy(v);
+
+	for (int i = 0; i < 3; ++i)
+		cr_assert(lvector_push_back(ints, i) == 0);
+	cr_assert(lvector_copy(ints_dup, ints, NULL) == 0);
+	cr_assert(ints_dup.len == 3 && ints_dup.arr[2] == 2);
+	lvector_destroy(ints);
+	lvector_destroy(ints_dup);
+}
+
+Test(lvector, spush_back_return)
+{
+	lvector(int) v = {0};
+
+	cr_assert(lvector_spush_back(v, 1) == 1);
+	cr_assert(lvector_spush_back(v, 2) == 1);
+	cr_assert(lvector_spush_back(v, 1) == 0);
+	cr_assert(v.len == 2);
+	lvector_destroy(v);
+}
+
+Test(lvector, resize_shrink_destroys)
+{
+	lvector(int) v;
+
+	cr_assert(lvector_create(v, 0, count_destroyed) == 0);
+	for (int i = 0; i < 10; ++i)
+		cr_assert(lvector_push_back(v, i) == 0);
+	destroyed = 0;
+	cr_assert(lvector_resize(v, 4) == 0);
+	cr_assert(destroyed == 6 && v.len == 4 && v.rsize == 4);
+	v.destr = NULL;
 	lvector_destroy(v);
 }
